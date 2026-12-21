@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { resetDB } from '../src/db.js';
+import { saveIngredient, saveProduct, seedIfEmpty, listProfiles } from '../src/services/catalog.js';
+import { buyIngredient, checkProduction, produce, stockMap } from '../src/services/inventory.js';
+import { createSale, voidSale } from '../src/services/sales.js';
+import { addMovement, closeCut, currentPeriod, setInitialFund } from '../src/services/cash.js';
+import { rangeFor, summarize } from '../src/services/reports.js';
+import { movementsCSV, toCSV } from '../src/services/csv.js';
+import { hasOwnerPassword, setOwnerPassword, verifyOwnerPassword } from '../src/services/auth.js';
+import { outboxCount } from '../src/db.js';
+
+let fresa, leche, paleta;
+const day = () => rangeFor('day');
+
+beforeEach(async () => {
+  globalThis.indexedDB = new IDBFactory();
+  await resetDB();
+  fresa = await saveIngredient({ name: 'Fresa', unit: 'g' });
+  leche = await saveIngredient({ name: 'Leche', unit: 'ml' });
+  paleta = await saveProduct({
+    name: 'Paleta de fresa',
+    price: 20,
+    recipe: [{ ingredient_id: fresa.id, qty: 100 }, { ingredient_id: leche.id, qty: 50 }],
+  });
+});
+
+describe('inventario y fabricación', () => {
+  it('compra suma insumo y registra salida de dinero', async () => {
+    await buyIngredient({ ingredient_id: fresa.id, qty: 1000, cost: 80 });
+    expect((await stockMap())[fresa.id]).toBe(1000);
+    const s = await summarize(day().from, day().to);
+    expect(s.outs).toBe(80);
+  });
+
+  it('fabricar descuenta insumos y suma producto', async () => {
+    await buyIngredient({ ingredient_id: fresa.id, qty: 1000, cost: 80 });
+    await buyIngredient({ ingredient_id: leche.id, qty: 1000, cost: 25 });
+    await produce({ product_id: paleta.id, qty: 10 });
+    const st = await stockMap();
+    expect(st[fresa.id]).toBe(0);
+    expect(st[leche.id]).toBe(500);
+    expect(st[paleta.id]).toBe(10);
+    const s = await summarize(day().from, day().to);
+    expect(s.produced).toEqual([{ name: 'Paleta de fresa', qty: 10 }]);
+    expect(s.used.find((u) => u.name === 'Fresa').qty).toBe(1000);
+  });
+
+  it('avisa faltantes', async () => {
+    await buyIngredient({ ingredient_id: fresa.id, qty: 100, cost: 0 });
+    const r = await checkProduction(paleta.id, 3);
+    expect(r.shortages.map((x) => x.ingredient.name)).toEqual(['Fresa', 'Leche']);
+    expect(r.shortages[0].missing).toBe(200);
+  });
+});
+
+describe('ventas y caja', () => {
+  beforeEach(async () => {
+    await buyIngredient({ ingredient_id: fresa.id, qty: 1000, cost: 0 });
+    await buyIngredient({ ingredient_id: leche.id, qty: 1000, cost: 0 });
+    await produce({ product_id: paleta.id, qty: 10 });
+  });
+
+  it('venta calcula cambio, baja stock y entra a caja', async () => {
+    const sale = await createSale({ items: [{ product_id: paleta.id, qty: 3 }], received: 100 });
+    expect(sale.total).toBe(60);
+    expect(sale.change).toBe(40);
+    expect((await stockMap())[paleta.id]).toBe(7);
+    expect((await summarize(day().from, day().to)).ins).toBe(60);
+  });
+
+  it('rechaza pago insuficiente', async () => {
+    await expect(createSale({ items: [{ product_id: paleta.id, qty: 1 }], received: 5 })).rejects.toThrow();
+  });
+
+  it('cancelar venta la saca de totales y regresa stock', async () => {
+    const sale = await createSale({ items: [{ product_id: paleta.id, qty: 2 }] });
+    await voidSale({ sale_id: sale.id });
+    const s = await summarize(day().from, day().to);
+    expect(s.sales.count).toBe(0);
+    expect(s.ins).toBe(0);
+    expect((await stockMap())[paleta.id]).toBe(10);
+    await expect(voidSale({ sale_id: sale.id })).rejects.toThrow();
+  });
+
+  it('corte de caja: esperado, diferencia y siguiente fondo', async () => {
+    await setInitialFund(200);
+    await createSale({ items: [{ product_id: paleta.id, qty: 5 }] }); // +100
+    await addMovement({ type: 'out', category: 'servicios', concept: 'Luz', amount: 30 });
+    const p = await currentPeriod();
+    expect(p.expected).toBe(270);
+    const cut = await closeCut({ counted: 265 });
+    expect(cut.difference).toBe(-5);
+    const next = await currentPeriod();
+    expect(next.opening).toBe(265);
+    expect(next.expected).toBe(265);
+    await createSale({ items: [{ product_id: paleta.id, qty: 1 }] });
+    expect((await currentPeriod()).expected).toBe(285);
+  });
+});
+
+describe('csv, contraseña, sincronización local', () => {
+  it('CSV escapa comillas y fórmulas', async () => {
+    const csv = toCSV([['a', 'A']], [{ a: '=1+1' }, { a: 'di "hola", ok' }]);
+    expect(csv).toContain("'=1+1");
+    expect(csv).toContain('"di ""hola"", ok"');
+  });
+
+  it('CSV de movimientos', async () => {
+    await addMovement({ type: 'out', category: 'sueldo', concept: 'Pago Ana', amount: 150 });
+    const csv = await movementsCSV(day().from, day().to);
+    expect(csv).toContain('Salida,Sueldo / pago a empleado,Pago Ana,150');
+  });
+
+  it('contraseña de dueña', async () => {
+    expect(await hasOwnerPassword()).toBe(false);
+    await setOwnerPassword('1234');
+    expect(await verifyOwnerPassword('1234')).toBe(true);
+    expect(await verifyOwnerPassword('0000')).toBe(false);
+    await expect(setOwnerPassword('1')).rejects.toThrow();
+  });
+
+  it('toda escritura queda en la bandeja de salida y hay perfiles semilla', async () => {
+    await seedIfEmpty();
+    expect((await listProfiles()).length).toBe(3);
+    expect(await outboxCount()).toBeGreaterThan(3);
+  });
+});
