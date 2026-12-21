@@ -126,3 +126,35 @@ describe('csv, contraseña, sincronización local', () => {
     expect(await outboxCount()).toBeGreaterThan(3);
   });
 });
+
+describe('restaurar desde la nube en equipo nuevo', () => {
+  it('reemplaza perfiles de ejemplo por los de la nube y no sube nada', async () => {
+    const { restoreFrom } = await import('../src/sync.js');
+    const { all } = await import('../src/db.js');
+    // Aquí beforeEach creó insumos/producto → hay datos locales: no debe pisar
+    expect(await restoreFrom(async () => [{ id: 'x', created_at: '2026-01-01T00:00:00.000Z' }])).toBe(false);
+    await resetDB();
+    await seedIfEmpty(); // equipo nuevo: solo perfiles de ejemplo
+    const cloud = {
+      profiles: [{ id: 'p1', name: 'Ana', kind: 'employee', active: true, created_at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00' }],
+      products: [{ id: 'pr1', name: 'Agua chica', price: '25.00', recipe: [], track_stock: false, active: true, created_at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00' }],
+    };
+    expect(await restoreFrom(async (t) => cloud[t] ?? [])).toBe(true);
+    expect((await all('profiles')).map((p) => p.name)).toEqual(['Ana']);
+    expect((await all('products'))[0].price).toBe(25);
+    expect(await outboxCount()).toBe(0);
+    // nube vacía: no toca lo local
+    await resetDB();
+    await seedIfEmpty();
+    expect(await restoreFrom(async () => [])).toBe(false);
+    expect((await all('profiles')).length).toBe(3);
+  });
+
+  it('catálogo inicial no duplica', async () => {
+    const { loadStarterCatalog, STARTER_PRODUCTS, listProducts } = await import('../src/services/catalog.js');
+    await resetDB();
+    expect(await loadStarterCatalog()).toBe(STARTER_PRODUCTS.length);
+    expect(await loadStarterCatalog()).toBe(0);
+    expect((await listProducts()).length).toBe(STARTER_PRODUCTS.length);
+  });
+});

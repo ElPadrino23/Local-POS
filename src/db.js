@@ -113,3 +113,12 @@ export async function bulkPutNoSync(table, rows) {
   for (const r of rows) tx.store.put(r);
   await tx.done;
 }
+
+/** Vacía todas las tablas y la bandeja de salida (solo para restaurar desde la nube en un equipo nuevo). */
+export async function clearAll() {
+  const db = await getDB();
+  const names = [...TABLES, 'outbox'];
+  const tx = db.transaction(names, 'readwrite');
+  for (const n of names) tx.objectStore(n).clear();
+  await tx.done;
+}
