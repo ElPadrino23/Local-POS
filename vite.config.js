@@ -3,7 +3,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const REQUIRED = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'];
 
-/** En Cloudflare (CI) no se publica una app sin las llaves de Supabase: la compilación falla con un mensaje claro. */
+/** Avisa en el log si faltan las variables de Supabase (no falla: la conexión también se puede definir en la tablet). */
 function checkEnv(mode) {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const missing = REQUIRED.filter((k) => !env[k]?.trim());
@@ -14,13 +14,14 @@ function checkEnv(mode) {
   const msg = `[local-pos] Faltan variables de Supabase en la compilación:\n${report}\n` +
     (badUrl ? '  VITE_SUPABASE_URL debe empezar con https://\n' : '') +
     'En Cloudflare agrégalas en Settings > Builds > Build variables and secrets (no en Runtime) y vuelve a compilar.';
-  if (inCI) throw new Error(msg);
-  console.warn(`${msg}\n(Compilando de todos modos: la app funcionará solo en local.)`);
+  void inCI;
+  console.warn(`${msg}\n(Compilando de todos modos: la URL y la llave se pueden pegar en la tablet: Conectar con la nube.)`);
 }
 
 export default defineConfig(({ mode }) => {
   checkEnv(mode);
   return {
+  define: { __BUILD__: JSON.stringify(new Date().toISOString()) },
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',

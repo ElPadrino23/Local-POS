@@ -13,6 +13,10 @@ dispositivo y se respalda en Supabase cuando hay conexión.
 - **Corte de caja**: compara lo que *debe haber* contra lo contado y guarda la diferencia.
 - **Reportes** de día / semana / mes: ventas, dinero por categoría, qué se fabricó y qué materia prima se usó.
 - **CSV** (abre en Excel): entradas y salidas de dinero, ventas por producto, fabricación e inventario.
+- **Varias personas a la vez** en la misma tablet (una pestaña por perfil, cada una con su venta en curso).
+- **Accesibilidad**: botón **Aa** para texto grande / muy grande y alto contraste; navegación por teclado, foco visible,
+  lectores de pantalla (WCAG 2.2 AA verificado con axe-core), respeta "reducir movimiento".
+- Respaldo manual en JSON, impresión del corte y de los reportes, aviso de insumos por acabarse y lista de primeros pasos.
 
 ## Puesta en marcha
 
@@ -27,12 +31,16 @@ npm run build      # versión para publicar (carpeta dist/)
 
 1. En Supabase: **SQL Editor → New query**, pega `supabase/schema.sql` y ejecuta.
 2. **Authentication → Users → Add user**: crea un usuario (correo + contraseña) para la tienda.
-   Desactiva *Allow new users to sign up* (Authentication → Sign In / Providers) para que nadie más pueda crear cuentas.
-3. Copia `.env.example` a `.env.local` y llena `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`
-   (Project Settings → API). **No subas `.env.local` al repo** (ya está en `.gitignore`).
-4. Abre la app y toca el indicador "Nube sin conectar" para iniciar sesión con ese usuario, una sola vez.
+   Desactiva *Allow new users to sign up* para que nadie más pueda crear cuentas.
+3. **Project Settings → API**: copia la *Project URL* y la llave **pública** (`anon` o `publishable`).
+   **Nunca** uses la `secret` ni la `service_role` (la app las rechaza).
+4. En la app: toca el indicador de la nube (o **Conectar ahora**) y pega la URL, la llave, y el correo y contraseña del paso 2.
+   Se guarda en el navegador de ese dispositivo; **no hace falta configurar nada en el hosting**.
 
-Las tablas solo aceptan usuarios con sesión iniciada (RLS), así que la llave pública `anon` no da acceso a los datos.
+Opcional: en vez del paso 4 puedes compilar la URL y la llave dentro de la app con `.env.local`
+(`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`; ver `.env.example`) o como *Build variables* en Cloudflare.
+
+Las tablas solo aceptan usuarios con sesión iniciada (RLS), así que la llave pública no da acceso a los datos.
 
 ### Publicar en Cloudflare (Workers)
 
@@ -40,10 +48,9 @@ La app es solo archivos estáticos, así que se publica como Worker con *static 
 
 1. Cloudflare → **Workers & Pages → Create → Import a repository** → elige este repo, rama `main`.
 2. Build command: `npm run build` · Deploy command: `npx wrangler deploy` (el predeterminado).
-3. **Settings → Variables and secrets → Build** (variables de *compilación*, no de ejecución): agrega
-   `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`. Cada push a `main` vuelve a publicar solo.
-4. Abre la URL `*.workers.dev` (o tu dominio) en la tablet **con internet**, toca **Conectar ahora** e inicia sesión con el
-   usuario de la tienda: se descarga el catálogo y los perfiles. Luego *Instalar app / Agregar a pantalla de inicio*.
+3. Cada push a `main` vuelve a publicar solo. (Las variables `VITE_SUPABASE_*` son opcionales: la conexión se puede pegar en la tablet.)
+4. Abre la URL `*.workers.dev` (o tu dominio) en la tablet **con internet**, toca **Conectar ahora**, pega la URL y la llave de
+   Supabase e inicia sesión con el usuario de la tienda: se descarga el catálogo y los perfiles. Luego *Instalar app / Agregar a pantalla de inicio*.
    Desde entonces abre y vende sin internet.
 
 Para publicar a mano desde tu computadora: `npm run build && npx wrangler deploy`.
