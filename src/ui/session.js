@@ -1,8 +1,12 @@
 import { formModal } from './dom.js';
 import { hasOwnerPassword, setOwnerPassword, verifyOwnerPassword } from '../services/auth.js';
 
-/** Perfil activo en este momento (solo en memoria: al recargar vuelve a pedir perfil). */
-export const session = { profile: null };
+/**
+ * Sesiones abiertas en la tablet (varias personas pueden cobrar a la vez).
+ * `profile` es la activa; `open` todas las abiertas; `routes` recuerda en qué pantalla iba cada una.
+ * Solo en memoria: al recargar la página se vuelve a pedir perfil.
+ */
+export const session = { profile: null, open: [], routes: new Map() };
 export const isAdmin = () => session.profile?.kind === 'owner_admin';
 
 /**

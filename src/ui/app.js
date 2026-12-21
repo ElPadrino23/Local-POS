@@ -1,8 +1,8 @@
-import { h, clear, formModal, toast } from './dom.js';
+import { h, clear, formModal, toast, modal, confirmModal } from './dom.js';
 import { session, isAdmin, askOwnerPassword } from './session.js';
 import { listProfiles, KIND } from '../services/catalog.js';
 import { cloudConfigured, onSyncStatus, signIn, signedIn, syncNow } from '../sync.js';
-import { renderVenta } from './venta.js';
+import { renderVenta, cartCount, discardCart } from './venta.js';
 import { renderFabricar } from './fabricar.js';
 import { ADMIN_TABS, renderAdmin } from './admin.js';
 
@@ -19,24 +19,85 @@ export const go = (path) => {
   else location.hash = target;
 };
 
-export function logout(msg) {
+const defaultRoute = (p) => (p.kind === KIND.OWNER_ADMIN ? 'admin/resumen' : 'venta');
+
+/** Deja a `p` como la sesión activa (la abre si hacía falta). */
+function activate(p) {
+  const prev = session.profile;
+  // La sesión de administración nunca queda abierta "en segundo plano": al salir de ella se vuelve a bloquear.
+  if (prev && prev.id !== p.id && prev.kind === KIND.OWNER_ADMIN) dropSession(prev.id);
+  if (!session.open.some((x) => x.id === p.id)) session.open.push(p);
+  session.profile = p;
+  armIdle();
+  go(session.routes.get(p.id) ?? defaultRoute(p));
+}
+
+function dropSession(id) {
+  session.open = session.open.filter((x) => x.id !== id);
+  session.routes.delete(id);
+  discardCart(id);
+}
+
+/** Cierra una sesión. Si tenía una venta sin cobrar, pregunta antes de descartarla. */
+export async function closeSession(id, { force = false } = {}) {
+  if (!force && cartCount(id) > 0) {
+    const p = session.open.find((x) => x.id === id);
+    if (!(await confirmModal(`${p?.name ?? 'Este perfil'} tiene una venta sin cobrar. ¿Cerrar la sesión y descartarla?`, 'Cerrar y descartar', true))) return;
+  }
+  const wasActive = session.profile?.id === id;
+  dropSession(id);
+  if (!wasActive) return refreshBar();
   session.profile = null;
-  go('');
-  if (msg) toast(msg);
+  const next = session.open.at(-1);
+  if (next) activate(next);
+  else go('');
 }
 
 function armIdle() {
   clearTimeout(idleTimer);
-  if (isAdmin()) idleTimer = setTimeout(() => logout('Sesión de administración cerrada por inactividad'), IDLE_MS);
+  if (isAdmin()) {
+    const id = session.profile.id;
+    idleTimer = setTimeout(() => { closeSession(id, { force: true }); toast('Sesión de administración cerrada por inactividad'); }, IDLE_MS);
+  }
 }
 ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, armIdle, { passive: true }));
 
+/** Elige un perfil (pide contraseña si es la administradora) y lo deja activo. */
 async function pickProfile(p) {
   if (p.kind === KIND.OWNER_ADMIN && !(await askOwnerPassword())) return;
-  session.profile = p;
-  armIdle();
-  go(p.kind === KIND.OWNER_ADMIN ? 'admin/resumen' : 'venta');
+  activate(p);
 }
+
+async function addAnother() {
+  const free = (await listProfiles()).filter((p) => !session.open.some((o) => o.id === p.id));
+  if (!free.length) return toast('Todos los perfiles ya están abiertos');
+  const m = modal({ title: '¿Quién más va a cobrar?' });
+  m.body.append(profileTiles(free, (p) => { m.close(); pickProfile(p); }));
+}
+
+function profileTiles(profiles, onPick) {
+  return h('div', { class: 'picker' }, profiles.map((p) =>
+    h('button', { class: 'profile', onClick: () => onPick(p) },
+      h('span', { class: 'avatar', style: { background: p.color } }, p.name.replace(/^\W+/u, '').charAt(0).toUpperCase()),
+      p.name,
+      p.kind === KIND.OWNER_ADMIN && h('small', {}, '🔒 con contraseña'))));
+}
+
+function sessionsBar() {
+  const bar = h('div', { class: 'sessions' });
+  for (const p of session.open) {
+    const n = cartCount(p.id);
+    bar.append(h('span', { class: `sess ${p.id === session.profile?.id ? 'on' : ''}`, style: `--c:${p.color}` },
+      h('button', { onClick: () => p.id !== session.profile?.id && activate(p) }, p.name, n > 0 && h('span', { class: 'sess-n', title: 'Piezas en la venta en curso' }, n)),
+      h('button', { class: 'sess-x', title: 'Cerrar sesión', 'aria-label': `Cerrar sesión de ${p.name}`, onClick: () => closeSession(p.id) }, '✕')));
+  }
+  if (session.open.length) bar.append(h('button', { class: 'btn small', onClick: addAnother }, '+ Otro perfil'));
+  return bar;
+}
+function refreshBar() {
+  document.querySelector('.top .sessions')?.replaceWith(sessionsBar());
+}
+window.addEventListener('cart-change', refreshBar);
 
 function syncChip() {
   const labels = { off: 'Sin nube', idle: 'Nube sin conectar', offline: 'Sin internet', syncing: 'Sincronizando…', ok: 'Sincronizado', error: 'Error de sync' };
@@ -73,13 +134,13 @@ export async function render() {
     h('span', { class: 'brand' }, '🍧 La Pale · POS'),
     h('span', { class: 'spacer' }),
     syncChip(),
-    p && h('span', { class: 'chip', style: { background: p.color, color: '#fff' } }, p.name),
-    p && h('button', { class: 'btn small', onClick: () => logout() }, 'Cambiar perfil'),
+    sessionsBar(),
   );
   root.append(top);
 
   if (needsLogin) return renderPicker();
 
+  session.routes.set(p.id, location.hash.replace(/^#\/?/, '')); // para volver aquí al cambiar de sesión
   const tabs = [['venta', 'Vender'], ['fabricar', 'Fabricar'], ...(isAdmin() ? ADMIN_TABS.map(([k, l]) => [`admin/${k}`, l]) : [])];
   const current = view === 'admin' ? `admin/${sub ?? 'resumen'}` : view;
   root.append(h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/${k}`, class: k === current ? 'on' : '' }, l))));
@@ -103,11 +164,7 @@ async function renderPicker() {
     cloudConfigured && !(await signedIn()) && h('div', { class: 'banner' },
       'La nube no está conectada: todo se guarda en este dispositivo. ',
       h('button', { class: 'btn small', onClick: cloudLogin }, 'Conectar ahora')),
-    h('div', { class: 'picker' }, profiles.map((p) =>
-      h('button', { class: 'profile', onClick: () => pickProfile(p) },
-        h('span', { class: 'avatar', style: { background: p.color } }, p.name.replace(/^\W+/u, '').charAt(0).toUpperCase()),
-        p.name,
-        p.kind === KIND.OWNER_ADMIN && h('small', {}, '🔒 con contraseña')))));
+    profileTiles(profiles, pickProfile));
   root.append(main);
 }
 
