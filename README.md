@@ -34,10 +34,19 @@ npm run build      # versión para publicar (carpeta dist/)
 
 Las tablas solo aceptan usuarios con sesión iniciada (RLS), así que la llave pública `anon` no da acceso a los datos.
 
-### Instalarla en el dispositivo
+### Publicar en Cloudflare (Workers)
 
-Publica `dist/` en un hosting con HTTPS (Netlify, Vercel, Cloudflare Pages, GitHub Pages…), ábrela una vez con internet
-y usa *Instalar app / Agregar a pantalla de inicio*. Desde entonces abre y vende sin internet.
+La app es solo archivos estáticos, así que se publica como Worker con *static assets* (`wrangler.jsonc`).
+
+1. Cloudflare → **Workers & Pages → Create → Import a repository** → elige este repo, rama `main`.
+2. Build command: `npm run build` · Deploy command: `npx wrangler deploy` (el predeterminado).
+3. **Settings → Variables and secrets → Build** (variables de *compilación*, no de ejecución): agrega
+   `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`. Cada push a `main` vuelve a publicar solo.
+4. Abre la URL `*.workers.dev` (o tu dominio) en la tablet **con internet**, toca **Conectar ahora** e inicia sesión con el
+   usuario de la tienda: se descarga el catálogo y los perfiles. Luego *Instalar app / Agregar a pantalla de inicio*.
+   Desde entonces abre y vende sin internet.
+
+Para publicar a mano desde tu computadora: `npm run build && npx wrangler deploy`.
 
 ## Cómo funciona la sincronización
 

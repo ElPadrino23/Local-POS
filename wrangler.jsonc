@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "local-pos",
+  "compatibility_date": "2026-06-01",
+  // Solo sirve los archivos compilados (carpeta dist/). No hay código de servidor:
+  // la app corre en el navegador y habla directo con Supabase.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

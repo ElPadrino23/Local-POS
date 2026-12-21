@@ -1,0 +1,7 @@
+# El service worker y la portada deben revisarse siempre, para que las actualizaciones lleguen a la tablet.
+/sw.js
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
