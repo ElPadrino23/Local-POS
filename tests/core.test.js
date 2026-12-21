@@ -158,3 +158,20 @@ describe('restaurar desde la nube en equipo nuevo', () => {
     expect((await listProducts()).length).toBe(STARTER_PRODUCTS.length);
   });
 });
+
+describe('categorías', () => {
+  it('migra productos viejos sin categoría', async () => {
+    const { migrateStarterCategories, listProducts } = await import('../src/services/catalog.js');
+    const { put } = await import('../src/db.js');
+    await resetDB();
+    await put('products', { name: 'Agua grande', price: 40, recipe: [], track_stock: false, active: true });
+    await put('products', { name: 'Cosa rara', price: 5, recipe: [], track_stock: false, active: true });
+    await migrateStarterCategories();
+    const ps = await listProducts();
+    expect(ps.find((p) => p.name === 'Agua grande')).toMatchObject({ category: 'Aguas', variant: 'Grande' });
+    expect(ps.find((p) => p.name === 'Cosa rara')).toMatchObject({ category: '', variant: '' });
+    const before = await outboxCount();
+    await migrateStarterCategories(); // idempotente
+    expect(await outboxCount()).toBe(before);
+  });
+});

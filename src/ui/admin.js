@@ -196,6 +196,9 @@ async function productos(main, rerender) {
     const m = modal({ title: p ? 'Editar producto' : 'Nuevo producto', wide: true });
     const name = h('input', { value: p?.name ?? '', placeholder: 'Ej. Paleta de fresa con crema' });
     const price = h('input', { type: 'number', min: 0, step: '0.5', inputmode: 'decimal', value: p?.price ?? '' });
+    const cats = [...new Set(products.map((x) => x.category).filter(Boolean))];
+    const category = h('input', { value: p?.category ?? '', placeholder: 'Ej. Aguas', list: 'cats', autocomplete: 'off' });
+    const variant = h('input', { value: p?.variant ?? '', placeholder: 'Ej. Chica (vacío si solo hay uno)' });
     const track = h('input', { type: 'checkbox', checked: p ? p.track_stock : true });
     const active = h('input', { type: 'checkbox', checked: p ? p.active : true });
     const rows = h('div');
@@ -211,6 +214,10 @@ async function productos(main, rerender) {
     m.body.append(
       h('label', { class: 'field' }, h('span', {}, 'Nombre'), name),
       h('label', { class: 'field' }, h('span', {}, 'Precio de venta'), price),
+      h('datalist', { id: 'cats' }, cats.map((c) => h('option', { value: c }))),
+      h('div', { class: 'grid cols-2', style: { gap: '.6rem' } },
+        h('label', { class: 'field' }, h('span', {}, 'Categoría (se elige primero al vender)'), category),
+        h('label', { class: 'field' }, h('span', {}, 'Tamaño / tipo'), variant)),
       h('h3', {}, 'Receta (por cada pieza fabricada)'),
       ings.length ? rows : h('p', { class: 'muted' }, 'Primero crea tus insumos en Inventario.'),
       ings.length > 0 && h('button', { class: 'btn small', type: 'button', onClick: () => addRow() }, '+ Agregar insumo'),
@@ -220,7 +227,7 @@ async function productos(main, rerender) {
       h('div', { class: 'actions' }, h('button', { class: 'btn', onClick: () => m.close() }, 'Cancelar'),
         h('button', { class: 'btn primary', onClick: async () => {
           try {
-            await saveProduct({ ...p, name: name.value, price: price.value, track_stock: track.checked, active: p ? active.checked : true, recipe: [...rows.children].map((r) => r._get()) });
+            await saveProduct({ ...p, name: name.value, price: price.value, category: category.value, variant: variant.value, track_stock: track.checked, active: p ? active.checked : true, recipe: [...rows.children].map((r) => r._get()) });
             m.close(); rerender();
           } catch (e) { err.textContent = e.message; }
         } }, 'Guardar')));
@@ -233,8 +240,8 @@ async function productos(main, rerender) {
   }
   main.append(h('div', { class: 'card' },
     h('div', { class: 'row between' }, h('h3', {}, 'Productos'), h('button', { class: 'btn primary small', onClick: () => edit() }, '+ Nuevo producto')),
-    products.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Producto'), h('th', { class: 'num' }, 'Precio'), h('th', {}, 'Receta'), h('th', {}))),
-      h('tbody', {}, products.map((p) => h('tr', {}, h('td', {}, p.name, !p.active && h('span', { class: 'tag' }, 'inactivo')), h('td', { class: 'num' }, money(p.price)),
+    products.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Producto'), h('th', {}, 'Categoría'), h('th', { class: 'num' }, 'Precio'), h('th', {}, 'Receta'), h('th', {}))),
+      h('tbody', {}, products.map((p) => h('tr', {}, h('td', {}, p.name, !p.active && h('span', { class: 'tag' }, 'inactivo')), h('td', { class: 'muted' }, [p.category, p.variant].filter(Boolean).join(' · ')), h('td', { class: 'num' }, money(p.price)),
         h('td', { class: 'muted' }, p.recipe?.length ? p.recipe.map((r) => `${qtyFmt(r.qty)} ${ingMap.get(r.ingredient_id)?.unit ?? ''} ${ingMap.get(r.ingredient_id)?.name ?? '?'}`).join(', ') : 'sin receta'),
         h('td', { class: 'right' }, h('button', { class: 'btn small', onClick: () => edit(p) }, 'Editar')))))) : h('p', { class: 'empty' }, 'Crea tu primer producto')));
 }
