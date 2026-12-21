@@ -1,6 +1,6 @@
 import { h, clear, modal, formModal, toast } from './dom.js';
 import { session, askOwnerPassword } from './session.js';
-import { KIND, listIngredients, listProducts, listProfiles, profileColor, saveIngredient, saveProduct, saveProfile } from '../services/catalog.js';
+import { KIND, STARTER_PRODUCTS, loadStarterCatalog, listIngredients, listProducts, listProfiles, profileColor, saveIngredient, saveProduct, saveProfile } from '../services/catalog.js';
 import { adjustStock, buyIngredient, stockMap } from '../services/inventory.js';
 import { CATEGORIES_IN, CATEGORIES_OUT, addMovement, categoryLabel, closeCut, currentPeriod, getInitialFund, listCuts, setInitialFund } from '../services/cash.js';
 import { rangeFor, rangeLabel, shiftRange, summarize } from '../services/reports.js';
@@ -225,6 +225,11 @@ async function productos(main, rerender) {
           } catch (e) { err.textContent = e.message; }
         } }, 'Guardar')));
     name.focus();
+  }
+  if (!products.length) {
+    main.append(h('div', { class: 'banner' },
+      `¿Quieres arrancar con los productos de La Pale (${STARTER_PRODUCTS.length} productos con sus precios)? Después puedes editarlos. `,
+      h('button', { class: 'btn primary small', onClick: async () => { toast(`${await loadStarterCatalog()} productos cargados ✓`); rerender(); } }, 'Cargar catálogo')));
   }
   main.append(h('div', { class: 'card' },
     h('div', { class: 'row between' }, h('h3', {}, 'Productos'), h('button', { class: 'btn primary small', onClick: () => edit() }, '+ Nuevo producto')),

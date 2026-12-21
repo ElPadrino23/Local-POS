@@ -1,7 +1,7 @@
 // Sincronización con Supabase. La app funciona 100% sin esto; si no hay credenciales o internet,
 // los cambios esperan en la bandeja de salida y se suben cuando se pueda.
 import { createClient } from '@supabase/supabase-js';
-import { TABLES, all, bulkPutNoSync, onLocalChange, outboxAll, outboxCount, outboxRemove } from './db.js';
+import { TABLES, all, bulkPutNoSync, clearAll, onLocalChange, outboxAll, outboxCount, outboxRemove } from './db.js';
 
 const URL = import.meta.env?.VITE_SUPABASE_URL;
 const KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
@@ -69,22 +69,33 @@ export async function syncNow() {
   }
 }
 
-/** Si el dispositivo está vacío (equipo nuevo / datos borrados), trae todo de la nube. */
-export async function restoreIfEmpty() {
-  if (!supabase) return false;
-  if ((await all('profiles')).length) return false;
+/**
+ * Equipo nuevo: si aquí todavía no hay datos reales (solo los perfiles de ejemplo) y la nube ya tiene
+ * perfiles, se reemplaza lo local por lo de la nube. `fetchRows(tabla)` devuelve todas las filas.
+ */
+export async function restoreFrom(fetchRows) {
+  const real = await Promise.all(['products', 'ingredients', 'sales', 'movements'].map((t) => all(t)));
+  if (real.some((r) => r.length)) return false; // ya hay trabajo local: no lo pisamos
+  const cloudProfiles = await fetchRows('profiles');
+  if (!cloudProfiles.length) return false; // la nube está vacía: lo local sube tal cual
+  await clearAll();
   for (const table of TABLES) {
-    const rows = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase.from(table).select('*').order('created_at').range(from, from + 999);
-      if (error) throw new Error(`${table}: ${error.message}`);
-      rows.push(...data);
-      if (data.length < 1000) break;
-    }
+    const rows = table === 'profiles' ? cloudProfiles : await fetchRows(table);
     await bulkPutNoSync(table, rows.map(numify));
   }
   return true;
 }
+
+async function fetchAllRows(table) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from(table).select('*').order('created_at').range(from, from + 999);
+    if (error) throw new Error(`${table}: ${error.message}`);
+    rows.push(...data);
+    if (data.length < 1000) return rows;
+  }
+}
+export const restoreIfEmpty = () => (supabase ? restoreFrom(fetchAllRows) : false);
 
 // PostgREST devuelve numeric como número en JSON; esto solo es un seguro por si llega como texto.
 const NUMERIC = ['price', 'min_stock', 'total', 'received', 'change', 'amount', 'qty', 'opening', 'ins', 'outs', 'expected', 'counted', 'difference'];
