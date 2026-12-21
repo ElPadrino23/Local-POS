@@ -1,7 +1,26 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+const REQUIRED = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'];
+
+/** En Cloudflare (CI) no se publica una app sin las llaves de Supabase: la compilación falla con un mensaje claro. */
+function checkEnv(mode) {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const missing = REQUIRED.filter((k) => !env[k]?.trim());
+  const badUrl = env.VITE_SUPABASE_URL && !/^https:\/\/.+/.test(env.VITE_SUPABASE_URL.trim());
+  const inCI = Boolean(process.env.WORKERS_CI || process.env.CF_PAGES || process.env.CI);
+  const report = REQUIRED.map((k) => `  ${k}: ${env[k]?.trim() ? 'OK (' + env[k].trim().length + ' caracteres)' : 'FALTA'}`).join('\n');
+  if (!missing.length && !badUrl) return console.log(`[local-pos] Variables de Supabase:\n${report}`);
+  const msg = `[local-pos] Faltan variables de Supabase en la compilación:\n${report}\n` +
+    (badUrl ? '  VITE_SUPABASE_URL debe empezar con https://\n' : '') +
+    'En Cloudflare agrégalas en Settings > Builds > Build variables and secrets (no en Runtime) y vuelve a compilar.';
+  if (inCI) throw new Error(msg);
+  console.warn(`${msg}\n(Compilando de todos modos: la app funcionará solo en local.)`);
+}
+
+export default defineConfig(({ mode }) => {
+  checkEnv(mode);
+  return {
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
@@ -24,4 +43,5 @@ export default defineConfig({
       workbox: { globPatterns: ['**/*.{js,css,html,svg,png,ico}'], navigateFallback: '/index.html' },
     }),
   ],
+};
 });
