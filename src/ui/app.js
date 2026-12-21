@@ -12,7 +12,12 @@ let idleTimer;
 let syncInfo = { state: 'off', pending: 0 };
 
 const route = () => (location.hash.replace(/^#\/?/, '') || '').split('/');
-export const go = (path) => { location.hash = `#/${path}`; };
+export const go = (path) => {
+  const target = `#/${path}`;
+  // Si la dirección ya es esa, el navegador no avisa del cambio: hay que redibujar a mano.
+  if (location.hash === target) render();
+  else location.hash = target;
+};
 
 export function logout(msg) {
   session.profile = null;
@@ -117,5 +122,7 @@ export function start() {
     }
   });
   window.addEventListener('hashchange', render);
+  // Al abrir o recargar la app nadie ha elegido perfil: se empieza siempre en el selector.
+  history.replaceState(null, '', `${location.pathname}${location.search}#/`);
   render();
 }
