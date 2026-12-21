@@ -108,3 +108,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--pink); outl
 .product .emoji { font-size: 2rem; line-height: 1; }
 .product .variant { font-size: 1.3rem; }
 .product .badge { z-index: 1; }
+
+/* sesiones abiertas (varias personas cobrando en la misma tablet) */
+.sessions { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.sess { display: inline-flex; align-items: center; border: 2px solid var(--c); border-radius: 99px; background: #fff; overflow: hidden; }
+.sess.on { background: var(--c); color: #fff; }
+.sess button { border: 0; background: transparent; color: inherit; font-weight: 700; padding: .45rem .8rem; min-height: 40px; display: inline-flex; gap: .4rem; align-items: center; }
+.sess .sess-x { padding: .45rem .7rem .45rem .2rem; opacity: .75; font-size: .85rem; }
+.sess-n { background: var(--c); color: #fff; border-radius: 99px; min-width: 1.4rem; padding: 0 .35rem; font-size: .8rem; }
+.sess.on .sess-n { background: #fff; color: var(--c); }

@@ -11,9 +11,16 @@ const COLORS = ['#e85d8a', '#3aaea3', '#f0a030', '#7a6ff0', '#4b9be0', '#2f9e5f'
 const EMOJI = [['paletas de agua', '🍧'], ['paletas de leche', '🍦'], ['paleta', '🍭'], ['agua', '💧'], ['trolles', '🍬'], ['palomita', '🍿'], ['hielo', '🧊'], ['banana', '🍌'], ['sandwich', '🥪']];
 const emojiFor = (c) => EMOJI.find(([k]) => c.toLowerCase().includes(k))?.[1] ?? '🍨';
 let openCat = null; // categoría abierta (null = lista de categorías)
-const cart = new Map(); // product_id -> cantidad (sobrevive al cambiar de pantalla)
+// Una venta en curso por cada sesión abierta: perfil -> (product_id -> cantidad)
+const carts = new Map();
+const cartFor = (profileId) => carts.get(profileId) ?? carts.set(profileId, new Map()).get(profileId);
+export const cartCount = (profileId) => [...(carts.get(profileId)?.values() ?? [])].reduce((a, b) => a + b, 0);
+export const discardCart = (profileId) => carts.delete(profileId);
+const notifyCart = () => window.dispatchEvent(new Event('cart-change'));
 
 export async function renderVenta(main) {
+  const cart = cartFor(session.profile.id);
+  openCat = null;
   const [products, stock] = await Promise.all([listProducts(), stockMap()]);
   const byId = new Map(products.map((p) => [p.id, p]));
   // Agrupa por categoría (un producto sin categoría es su propia categoría). Dentro, del más barato al más caro.
@@ -71,6 +78,7 @@ export async function renderVenta(main) {
   }
 
   function drawCart() {
+    notifyCart();
     clear(cartEl);
     const lines = [...cart].filter(([id]) => byId.has(id));
     cartEl.append(h('h3', {}, 'Venta actual'));
