@@ -27,12 +27,18 @@ create table if not exists public.products (
   id uuid primary key,
   name text not null,
   price numeric(12,2) not null,
+  category text,                        -- para agrupar en la pantalla de venta (Aguas, Trolles…)
+  variant text,                         -- tamaño o tipo (Chica, Grande, Preparado…)
   recipe jsonb not null default '[]',   -- [{ingredient_id, qty}] por unidad fabricada
   track_stock boolean not null default true,
   active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Para proyectos creados con la primera versión de este archivo:
+alter table public.products add column if not exists category text;
+alter table public.products add column if not exists variant text;
 
 create table if not exists public.ingredients (
   id uuid primary key,

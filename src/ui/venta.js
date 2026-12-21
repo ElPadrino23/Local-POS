@@ -7,30 +7,67 @@ import { createSale, salesBetween, voidSale } from '../services/sales.js';
 import { rangeFor } from '../services/reports.js';
 import { money, fmtTime, round2 } from '../util.js';
 
-const COLORS = ['#e85d8a', '#3aaea3', '#f0a030', '#7a6ff0', '#4b9be0', '#2f9e5f', '#d6455d', '#8e6bbf'];
+const COLORS = ['#e85d8a', '#3aaea3', '#f0a030', '#7a6ff0', '#4b9be0', '#2f9e5f', '#d6455d', '#8e6bbf', '#6b7b8c'];
+const EMOJI = [['paletas de agua', '🍧'], ['paletas de leche', '🍦'], ['paleta', '🍭'], ['agua', '💧'], ['trolles', '🍬'], ['palomita', '🍿'], ['hielo', '🧊'], ['banana', '🍌'], ['sandwich', '🥪']];
+const emojiFor = (c) => EMOJI.find(([k]) => c.toLowerCase().includes(k))?.[1] ?? '🍨';
+let openCat = null; // categoría abierta (null = lista de categorías)
 const cart = new Map(); // product_id -> cantidad (sobrevive al cambiar de pantalla)
 
 export async function renderVenta(main) {
   const [products, stock] = await Promise.all([listProducts(), stockMap()]);
   const byId = new Map(products.map((p) => [p.id, p]));
-  const productsEl = h('div', { class: 'products' });
+  // Agrupa por categoría (un producto sin categoría es su propia categoría). Dentro, del más barato al más caro.
+  const groups = new Map();
+  for (const p of products) {
+    const c = (p.category || p.name).trim();
+    if (!groups.has(c)) groups.set(c, []);
+    groups.get(c).push(p);
+  }
+  groups.forEach((l) => l.sort((a, b) => a.price - b.price));
+  const catNames = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'es'));
+  const colorOf = (c) => COLORS[catNames.indexOf(c) % COLORS.length];
+  if (!groups.has(openCat)) openCat = null;
+  const productsEl = h('div');
   const cartEl = h('div', { class: 'card cart' });
 
   const totalOf = () => round2([...cart].reduce((s, [id, q]) => s + (byId.get(id)?.price ?? 0) * q, 0));
+
+  const add = (p) => { cart.set(p.id, (cart.get(p.id) ?? 0) + 1); openCat = null; drawCart(); drawProducts(); };
+  const inCart = (list) => list.reduce((n, p) => n + (cart.get(p.id) ?? 0), 0);
 
   function drawProducts() {
     clear(productsEl);
     if (!products.length) {
       productsEl.append(h('p', { class: 'empty' }, 'Aún no hay productos. Entra al perfil de Admin > Productos para crearlos.'));
+      return;
     }
-    products.forEach((p, i) => {
-      const left = stock[p.id] ?? 0;
-      productsEl.append(h('button', { class: 'product', style: { background: COLORS[i % COLORS.length] }, onClick: () => { cart.set(p.id, (cart.get(p.id) ?? 0) + 1); drawCart(); drawProducts(); } },
-        cart.get(p.id) && h('span', { class: 'badge' }, cart.get(p.id)),
-        h('span', {}, p.name),
-        h('span', { class: 'price' }, money(p.price)),
-        p.track_stock && h('span', { class: 'stock' }, left > 0 ? `${left} disp.` : 'sin existencia')));
-    });
+    if (openCat) {
+      const list = groups.get(openCat);
+      productsEl.append(
+        h('div', { class: 'cat-head' }, h('button', { class: 'btn', onClick: () => { openCat = null; drawProducts(); } }, '‹ Categorías'), h('h2', {}, `${emojiFor(openCat)} ${openCat}`)),
+        h('div', { class: 'products' }, list.map((p) => {
+          const left = stock[p.id] ?? 0;
+          return h('button', { class: 'product', style: { background: colorOf(openCat) }, onClick: () => add(p) },
+            cart.get(p.id) && h('span', { class: 'badge' }, cart.get(p.id)),
+            h('span', { class: 'variant' }, p.variant || p.name),
+            h('span', { class: 'price' }, money(p.price)),
+            p.track_stock && h('span', { class: 'stock' }, left > 0 ? `${left} disp.` : 'sin existencia'));
+        })));
+      return;
+    }
+    productsEl.append(h('div', { class: 'products' }, catNames.map((c) => {
+      const list = groups.get(c);
+      const prices = list.map((p) => p.price);
+      const lo = Math.min(...prices);
+      const hi = Math.max(...prices);
+      const n = inCart(list);
+      return h('button', { class: 'product cat', style: { background: colorOf(c) }, onClick: () => (list.length === 1 ? add(list[0]) : (openCat = c, drawProducts())) },
+        n > 0 && h('span', { class: 'badge' }, n),
+        h('span', { class: 'emoji' }, emojiFor(c)),
+        h('span', {}, c),
+        h('span', { class: 'price' }, lo === hi ? money(lo) : `${money(lo)} – ${money(hi)}`),
+        list.length > 1 && h('span', { class: 'stock' }, `${list.length} opciones ›`));
+    })));
   }
 
   function drawCart() {
