@@ -175,3 +175,31 @@ describe('categorías', () => {
     expect(await outboxCount()).toBe(before);
   });
 });
+
+describe('textOn (contraste sobre colores de perfil)', () => {
+  it('elige texto legible', async () => {
+    const { textOn } = await import('../src/util.js');
+    expect(textOn('#5b45d1')).toBe('#fff'); // morado oscuro → blanco
+    expect(textOn('#7a6ff0')).toBe('#251d2b'); // color viejo: ninguna opción llega a 4.5, elige la mejor
+    expect(textOn('#f0a030')).toBe('#251d2b'); // ámbar claro → oscuro
+    expect(textOn('#ffffff')).toBe('#251d2b');
+    expect(textOn(undefined)).toBe('#fff');
+  });
+});
+
+describe('migración de colores de perfil', () => {
+  it('cambia los colores viejos por los accesibles, una sola vez', async () => {
+    const { migrateProfileColors, listProfiles } = await import('../src/services/catalog.js');
+    const { put } = await import('../src/db.js');
+    await resetDB();
+    await put('profiles', { name: 'Ana', kind: 'employee', color: '#7a6ff0', active: true });
+    await put('profiles', { name: 'Luis', kind: 'employee', color: '#123456', active: true });
+    await migrateProfileColors();
+    const ps = await listProfiles();
+    expect(ps.find((p) => p.name === 'Ana').color).toBe('#5b45d1');
+    expect(ps.find((p) => p.name === 'Luis').color).toBe('#123456'); // los personalizados no se tocan
+    const before = await outboxCount();
+    await migrateProfileColors();
+    expect(await outboxCount()).toBe(before);
+  });
+});

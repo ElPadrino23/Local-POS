@@ -50,13 +50,13 @@ export async function renderFabricar(main) {
     const r = rangeFor('day');
     const s = await summarize(r.from, r.to);
     clear(today);
-    today.append(h('h3', {}, 'Fabricado hoy'),
+    today.append(h('h2', { class: 'sec' }, 'Fabricado hoy'),
       s.produced.length ? h('ul', {}, s.produced.map((p) => h('li', {}, `${p.qty} × ${p.name}`))) : h('p', { class: 'muted' }, 'Nada todavía'),
       s.used.length > 0 && h('p', { class: 'muted' }, 'Insumos usados: ' + s.used.map((u) => `${u.name} ${qtyFmt(u.qty)} ${u.unit}`).join(' · ')));
   }
 
   main.append(h('div', { class: 'grid cols-2' },
-    h('div', { class: 'card' }, h('h3', {}, 'Registrar fabricación'),
+    h('div', { class: 'card' }, h('h2', { class: 'sec' }, 'Registrar fabricación'),
       h('label', { class: 'field' }, h('span', {}, 'Producto'), select),
       h('label', { class: 'field' }, h('span', {}, 'Cuántas piezas se fabricaron'), qty),
       detail, h('div', { class: 'actions' }, btn)),

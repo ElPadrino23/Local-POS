@@ -42,13 +42,14 @@ export function rangeLabel(r) {
  * Las ventas/movimientos cancelados no cuentan.
  */
 export async function summarize(from, to) {
-  const [sales, movsAll, prods, stock, products, ingredients] = await Promise.all([
+  const [sales, movsAll, prods, stock, products, ingredients, profiles] = await Promise.all([
     inRange('sales', from, to),
     inRange('movements', from, to),
     inRange('productions', from, to),
     inRange('stock_moves', from, to),
     all('products'),
     all('ingredients'),
+    all('profiles'),
   ]);
   const movements = movsAll.filter((m) => !m.voided).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const okSales = sales.filter((s) => !s.voided);
@@ -94,6 +95,16 @@ export async function summarize(from, to) {
   }
   void products;
 
+  // ventas por persona
+  const pname = new Map(profiles.map((x) => [x.id, x.name]));
+  const byPerson = new Map();
+  for (const sale of okSales) {
+    const row = byPerson.get(sale.profile_id) ?? { name: pname.get(sale.profile_id) ?? '(sin perfil)', count: 0, total: 0 };
+    row.count += 1;
+    row.total = round2(row.total + sale.total);
+    byPerson.set(sale.profile_id, row);
+  }
+
   return {
     from,
     to,
@@ -102,6 +113,7 @@ export async function summarize(from, to) {
       total: round2(okSales.reduce((s, x) => s + x.total, 0)),
       voided: sales.length - okSales.length,
       byProduct: [...byProd.values()].sort((a, b) => b.qty - a.qty),
+      byPerson: [...byPerson.values()].sort((a, b) => b.total - a.total),
     },
     ins: round2(ins),
     outs: round2(outs),

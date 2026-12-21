@@ -3,15 +3,15 @@ import { round2, round3 } from '../util.js';
 
 export const KIND = { EMPLOYEE: 'employee', OWNER_SALES: 'owner_sales', OWNER_ADMIN: 'owner_admin' };
 
-const COLORS = ['#e85d8a', '#f0a030', '#3aaea3', '#7a6ff0', '#4b9be0', '#8bc34a'];
+const COLORS = ['#c22a62', '#a65a00', '#0f7b72', '#5b45d1', '#1f66ad', '#1b7a42'];
 export const profileColor = (i) => COLORS[i % COLORS.length];
 
 /** Crea perfiles iniciales la primera vez que se abre la app. */
 export async function seedIfEmpty() {
   if ((await all('profiles')).length) return;
-  await put('profiles', { name: 'Dueña · Ventas', kind: KIND.OWNER_SALES, color: '#e85d8a', active: true });
-  await put('profiles', { name: 'Dueña · Admin', kind: KIND.OWNER_ADMIN, color: '#7a6ff0', active: true });
-  await put('profiles', { name: 'Empleado 1', kind: KIND.EMPLOYEE, color: '#3aaea3', active: true });
+  await put('profiles', { name: 'Dueña · Ventas', kind: KIND.OWNER_SALES, color: '#c22a62', active: true });
+  await put('profiles', { name: 'Dueña · Admin', kind: KIND.OWNER_ADMIN, color: '#5b45d1', active: true });
+  await put('profiles', { name: 'Empleado 1', kind: KIND.EMPLOYEE, color: '#0f7b72', active: true });
 }
 
 // --- perfiles ---
@@ -28,6 +28,15 @@ export async function saveProfile({ id, name, color, kind = KIND.EMPLOYEE, activ
   if (!name) throw new Error('El nombre es obligatorio');
   const prev = id ? await get('profiles', id) : null;
   return put('profiles', { ...(prev ?? {}), id, name, color, kind: prev?.kind ?? kind, active });
+}
+
+/** Colores de la primera versión (poco contraste) → equivalentes accesibles. Solo toca los que sigan en el color viejo. */
+const OLD_COLORS = { '#e85d8a': '#c22a62', '#f0a030': '#a65a00', '#3aaea3': '#0f7b72', '#7a6ff0': '#5b45d1', '#4b9be0': '#1f66ad', '#8bc34a': '#1b7a42' };
+export async function migrateProfileColors() {
+  for (const p of await all('profiles')) {
+    const next = OLD_COLORS[String(p.color).toLowerCase()];
+    if (next) await put('profiles', { ...p, color: next });
+  }
 }
 
 // --- productos ---

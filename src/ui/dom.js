@@ -1,4 +1,11 @@
 // Utilidades mínimas de interfaz (sin framework).
+
+// `el.append(cond && h(...))` imprimiría "false"/"null" como texto. Esta versión ignora valores vacíos
+// y aplana listas, igual que h().
+const nativeAppend = Element.prototype.append;
+Element.prototype.append = function append(...kids) {
+  return nativeAppend.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false));
+};
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props ?? {})) {
@@ -20,27 +27,49 @@ function add(el, kids) {
 }
 export const clear = (el) => { el.replaceChildren(); return el; };
 
+let toastBox;
 export function toast(msg, kind = 'ok') {
-  const t = h('div', { class: `toast ${kind}`, role: 'status' }, msg);
-  document.body.append(t);
-  setTimeout(() => t.remove(), kind === 'error' ? 5000 : 2800);
+  if (!toastBox) {
+    toastBox = h('div', { class: 'toasts', 'aria-live': 'polite', 'aria-atomic': 'false' });
+    document.body.append(toastBox);
+  }
+  const t = h('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, msg);
+  toastBox.append(t);
+  setTimeout(() => t.remove(), kind === 'error' ? 6000 : 3200);
 }
 
-/** Ventana emergente. Devuelve { el, body, close }. */
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+let modalSeq = 0;
+
+/** Ventana emergente. Devuelve { el, body, close }. Atrapa el foco y lo devuelve al cerrar. */
 export function modal({ title, wide = false, onClose } = {}) {
+  const opener = document.activeElement;
+  const titleId = `modal-title-${++modalSeq}`;
   const body = h('div', { class: 'modal-body' });
-  const box = h('div', { class: `modal ${wide ? 'wide' : ''}`, role: 'dialog', 'aria-modal': 'true' },
-    h('div', { class: 'modal-head' }, h('h2', {}, title ?? ''), h('button', { class: 'icon', 'aria-label': 'Cerrar', onClick: () => close() }, '✕')),
+  const box = h('div', { class: `modal ${wide ? 'wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
+    h('div', { class: 'modal-head' }, h('h2', { id: titleId }, title ?? ''), h('button', { class: 'icon', 'aria-label': 'Cerrar ventana', onClick: () => close() }, '✕')),
     body);
   const overlay = h('div', { class: 'overlay', onMousedown: (e) => { if (e.target === overlay) close(); } }, box);
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+    if (e.key !== 'Tab') return;
+    const items = [...box.querySelectorAll(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items.at(-1);
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
   function close() {
-    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onKey, true);
     overlay.remove();
+    if (opener?.isConnected) opener.focus?.();
     onClose?.();
   }
-  document.addEventListener('keydown', onKey);
+  document.addEventListener('keydown', onKey, true);
   document.body.append(overlay);
+  // Foco inicial: el primer campo; si no hay, el primer botón de acción.
+  queueMicrotask(() => (body.querySelector('input,select,textarea') ?? body.querySelector('.actions .btn.primary') ?? box.querySelector('.icon'))?.focus());
   return { el: box, body, close };
 }
 

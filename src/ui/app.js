@@ -1,7 +1,9 @@
 import { h, clear, formModal, toast, modal, confirmModal } from './dom.js';
 import { session, isAdmin, askOwnerPassword } from './session.js';
 import { listProfiles, KIND } from '../services/catalog.js';
-import { cloudConfigured, onSyncStatus, signIn, signedIn, syncNow } from '../sync.js';
+import { configSource, connectCloud, isCloudConfigured, onSyncStatus, signIn, signedIn, syncNow } from '../sync.js';
+import { openPrefs } from './prefs.js';
+import { textOn } from '../util.js';
 import { renderVenta, cartCount, discardCart } from './venta.js';
 import { renderFabricar } from './fabricar.js';
 import { ADMIN_TABS, renderAdmin } from './admin.js';
@@ -78,17 +80,17 @@ async function addAnother() {
 function profileTiles(profiles, onPick) {
   return h('div', { class: 'picker' }, profiles.map((p) =>
     h('button', { class: 'profile', onClick: () => onPick(p) },
-      h('span', { class: 'avatar', style: { background: p.color } }, p.name.replace(/^\W+/u, '').charAt(0).toUpperCase()),
+      h('span', { class: 'avatar', style: { background: p.color, color: textOn(p.color) } }, p.name.replace(/^\W+/u, '').charAt(0).toUpperCase()),
       p.name,
       p.kind === KIND.OWNER_ADMIN && h('small', {}, '🔒 con contraseña'))));
 }
 
 function sessionsBar() {
-  const bar = h('div', { class: 'sessions' });
+  const bar = h('div', { class: 'sessions', role: 'group', 'aria-label': 'Sesiones abiertas' });
   for (const p of session.open) {
     const n = cartCount(p.id);
-    bar.append(h('span', { class: `sess ${p.id === session.profile?.id ? 'on' : ''}`, style: `--c:${p.color}` },
-      h('button', { onClick: () => p.id !== session.profile?.id && activate(p) }, p.name, n > 0 && h('span', { class: 'sess-n', title: 'Piezas en la venta en curso' }, n)),
+    bar.append(h('span', { class: `sess ${p.id === session.profile?.id ? 'on' : ''}`, style: `--c:${p.color};--fg:${textOn(p.color)}` },
+      h('button', { 'aria-pressed': String(p.id === session.profile?.id), onClick: () => p.id !== session.profile?.id && activate(p) }, p.name, n > 0 && h('span', { class: 'sess-n', title: 'Piezas en la venta en curso' }, n)),
       h('button', { class: 'sess-x', title: 'Cerrar sesión', 'aria-label': `Cerrar sesión de ${p.name}`, onClick: () => closeSession(p.id) }, '✕')));
   }
   if (session.open.length) bar.append(h('button', { class: 'btn small', onClick: addAnother }, '+ Otro perfil'));
@@ -101,29 +103,47 @@ window.addEventListener('cart-change', refreshBar);
 
 function syncChip() {
   const labels = { off: 'Sin nube', idle: 'Nube sin conectar', offline: 'Sin internet', syncing: 'Sincronizando…', ok: 'Sincronizado', error: 'Error de sync' };
-  const { state, pending, message } = syncInfo;
+  let { state } = syncInfo;
+  const { pending, message } = syncInfo;
+  if (!navigator.onLine) state = 'offline';
   const text = `${labels[state] ?? state}${pending ? ` · ${pending} pendientes` : ''}`;
+  const help = !navigator.onLine ? 'Sin internet: todo se guarda en la tablet y se sube después' : message || (state === 'ok' ? 'Todo respaldado en la nube' : 'Toca para conectar o sincronizar');
   return h('button', {
-    class: 'chip', title: message || 'Toca para sincronizar',
+    class: 'chip', title: help, 'aria-label': `Estado de la nube: ${text}. ${help}`,
     onClick: async () => {
-      if (!cloudConfigured) return toast('Falta configurar Supabase (.env.local)', 'error');
-      if (!(await signedIn())) return cloudLogin();
+      if (!isCloudConfigured() || !(await signedIn())) return cloudLogin();
       syncNow();
+      toast('Sincronizando…');
     },
-  }, h('span', { class: `dot ${state}` }), text);
+  }, h('span', { class: `dot ${state}`, 'aria-hidden': 'true' }), text);
 }
+const refreshChip = () => document.querySelector('.top .chip')?.replaceWith(syncChip());
+window.addEventListener('online', refreshChip);
+window.addEventListener('offline', refreshChip);
 
 export function cloudLogin() {
+  const configured = isCloudConfigured();
   formModal({
-    title: 'Conectar con la nube (Supabase)',
+    title: configured ? 'Iniciar sesión en la nube' : 'Conectar con la nube (Supabase)',
     submit: 'Conectar',
     fields: [
+      ...(configured ? [] : [
+        { name: 'url', label: 'URL del proyecto', placeholder: 'https://xxxx.supabase.co', required: true, hint: 'Supabase > Project Settings > API > Project URL' },
+        { name: 'key', label: 'Llave pública (anon / publishable)', required: true, hint: 'Es la llave pública. Nunca pegues la "secret" ni la "service_role".' },
+      ]),
       { name: 'email', label: 'Correo del usuario de la tienda', type: 'email', required: true },
       { name: 'password', label: 'Contraseña', type: 'password', required: true },
     ],
-    onSubmit: async ({ email, password }) => { await signIn(email.trim(), password); toast('Conectado'); },
+    onSubmit: async (v) => {
+      const r = configured ? await signIn(v.email, v.password) : await connectCloud(v);
+      toast(r.restored ? 'Conectado: se descargó tu catálogo y tus perfiles ✓' : 'Conectado a la nube ✓');
+      render();
+    },
   });
 }
+
+const buildStamp = () => (typeof __BUILD__ !== 'undefined' ? new Date(__BUILD__).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'desarrollo');
+export const versionText = () => `Versión ${buildStamp()} · nube: ${configSource() ?? 'sin configurar'}`;
 
 export async function render() {
   const [view, sub] = route();
@@ -131,9 +151,11 @@ export async function render() {
   clear(root);
   const needsLogin = !p || (view === 'admin' && !isAdmin());
   const top = h('header', { class: 'top' },
-    h('span', { class: 'brand' }, '🍧 La Pale · POS'),
+    h('a', { class: 'skip', href: '#main', onClick: (e) => { e.preventDefault(); document.getElementById('main')?.focus(); } }, 'Saltar al contenido'),
+    h('span', { class: 'brand' }, h('span', { 'aria-hidden': 'true' }, '🍧 '), 'La Pale · POS'),
     h('span', { class: 'spacer' }),
     syncChip(),
+    h('button', { class: 'btn small', 'aria-label': 'Pantalla y accesibilidad: tamaño de texto y contraste', title: 'Tamaño de texto y contraste', onClick: openPrefs }, 'Aa'),
     sessionsBar(),
   );
   root.append(top);
@@ -143,8 +165,8 @@ export async function render() {
   session.routes.set(p.id, location.hash.replace(/^#\/?/, '')); // para volver aquí al cambiar de sesión
   const tabs = [['venta', 'Vender'], ['fabricar', 'Fabricar'], ...(isAdmin() ? ADMIN_TABS.map(([k, l]) => [`admin/${k}`, l]) : [])];
   const current = view === 'admin' ? `admin/${sub ?? 'resumen'}` : view;
-  root.append(h('nav', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#/${k}`, class: k === current ? 'on' : '' }, l))));
-  const main = h('main');
+  root.append(h('nav', { class: 'tabs', 'aria-label': 'Secciones' }, tabs.map(([k, l]) => h('a', { href: `#/${k}`, class: k === current ? 'on' : '', 'aria-current': k === current ? 'page' : null }, l))));
+  const main = h('main', { id: 'main', tabindex: '-1' }, h('h1', { class: 'sr-only' }, tabs.find(([k]) => k === current)?.[1] ?? 'La Pale POS'));
   root.append(main);
   try {
     if (view === 'fabricar') await renderFabricar(main);
@@ -158,13 +180,14 @@ export async function render() {
 
 async function renderPicker() {
   const profiles = await listProfiles();
-  const main = h('main', {},
+  const main = h('main', { id: 'main', tabindex: '-1' },
     h('h1', {}, '¿Quién está vendiendo?'),
     h('p', { class: 'muted' }, 'Toca tu nombre para empezar.'),
-    cloudConfigured && !(await signedIn()) && h('div', { class: 'banner' },
-      'La nube no está conectada: todo se guarda en este dispositivo. ',
+    !(await signedIn()) && h('div', { class: 'banner', role: 'note' },
+      'La nube no está conectada: todo se guarda solo en este dispositivo. ',
       h('button', { class: 'btn small', onClick: cloudLogin }, 'Conectar ahora')),
-    profileTiles(profiles, pickProfile));
+    profileTiles(profiles, pickProfile),
+    h('p', { class: 'muted small version' }, versionText()));
   root.append(main);
 }
 
@@ -172,11 +195,7 @@ export function start() {
   onSyncStatus((s) => {
     const changed = s.state !== syncInfo.state || s.pending !== syncInfo.pending;
     syncInfo = s;
-    if (changed && root.firstChild) {
-      const old = root.querySelector('.top .chip');
-      const next = syncChip();
-      old?.replaceWith(next);
-    }
+    if (changed && root.firstChild) refreshChip();
   });
   window.addEventListener('hashchange', render);
   // Al abrir o recargar la app nadie ha elegido perfil: se empieza siempre en el selector.

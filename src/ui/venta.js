@@ -5,9 +5,10 @@ import { listProducts } from '../services/catalog.js';
 import { stockMap } from '../services/inventory.js';
 import { createSale, salesBetween, voidSale } from '../services/sales.js';
 import { rangeFor } from '../services/reports.js';
-import { money, fmtTime, round2 } from '../util.js';
+import { money, moneyShort, fmtTime, round2 } from '../util.js';
 
-const COLORS = ['#e85d8a', '#3aaea3', '#f0a030', '#7a6ff0', '#4b9be0', '#2f9e5f', '#d6455d', '#8e6bbf', '#6b7b8c'];
+// Todos con contraste >= 4.5:1 contra texto blanco (WCAG AA).
+const COLORS = ['#c22a62', '#0f7b72', '#a65a00', '#5b45d1', '#1f66ad', '#1b7a42', '#7a479f', '#4f5d6b', '#0e6e8c'];
 const EMOJI = [['paletas de agua', '🍧'], ['paletas de leche', '🍦'], ['paleta', '🍭'], ['agua', '💧'], ['trolles', '🍬'], ['palomita', '🍿'], ['hielo', '🧊'], ['banana', '🍌'], ['sandwich', '🥪']];
 const emojiFor = (c) => EMOJI.find(([k]) => c.toLowerCase().includes(k))?.[1] ?? '🍨';
 let openCat = null; // categoría abierta (null = lista de categorías)
@@ -35,7 +36,7 @@ export async function renderVenta(main) {
   const colorOf = (c) => COLORS[catNames.indexOf(c) % COLORS.length];
   if (!groups.has(openCat)) openCat = null;
   const productsEl = h('div');
-  const cartEl = h('div', { class: 'card cart' });
+  const cartEl = h('section', { class: 'card cart', 'aria-label': 'Venta actual' });
 
   const totalOf = () => round2([...cart].reduce((s, [id, q]) => s + (byId.get(id)?.price ?? 0) * q, 0));
 
@@ -51,10 +52,10 @@ export async function renderVenta(main) {
     if (openCat) {
       const list = groups.get(openCat);
       productsEl.append(
-        h('div', { class: 'cat-head' }, h('button', { class: 'btn', onClick: () => { openCat = null; drawProducts(); } }, '‹ Categorías'), h('h2', {}, `${emojiFor(openCat)} ${openCat}`)),
+        h('div', { class: 'cat-head' }, h('button', { class: 'btn', onClick: () => { openCat = null; drawProducts(); } }, '‹ Categorías'), h('h2', {}, h('span', { 'aria-hidden': 'true' }, `${emojiFor(openCat)} `), openCat)),
         h('div', { class: 'products' }, list.map((p) => {
           const left = stock[p.id] ?? 0;
-          return h('button', { class: 'product', style: { background: colorOf(openCat) }, onClick: () => add(p) },
+          return h('button', { class: 'product', style: { background: colorOf(openCat) }, 'aria-label': `${p.variant || p.name}, ${money(p.price)}. Agregar a la venta`, onClick: () => add(p) },
             cart.get(p.id) && h('span', { class: 'badge' }, cart.get(p.id)),
             h('span', { class: 'variant' }, p.variant || p.name),
             h('span', { class: 'price' }, money(p.price)),
@@ -68,11 +69,12 @@ export async function renderVenta(main) {
       const lo = Math.min(...prices);
       const hi = Math.max(...prices);
       const n = inCart(list);
-      return h('button', { class: 'product cat', style: { background: colorOf(c) }, onClick: () => (list.length === 1 ? add(list[0]) : (openCat = c, drawProducts())) },
+      const priceText = lo === hi ? money(lo) : `de ${money(lo)} a ${money(hi)}`;
+      return h('button', { class: 'product cat', style: { background: colorOf(c) }, 'aria-label': `${c}, ${priceText}${list.length > 1 ? `, ${list.length} opciones` : '. Agregar a la venta'}${n ? `, ${n} en la venta` : ''}`, onClick: () => (list.length === 1 ? add(list[0]) : (openCat = c, drawProducts())) },
         n > 0 && h('span', { class: 'badge' }, n),
-        h('span', { class: 'emoji' }, emojiFor(c)),
+        h('span', { class: 'emoji', 'aria-hidden': 'true' }, emojiFor(c)),
         h('span', {}, c),
-        h('span', { class: 'price' }, lo === hi ? money(lo) : `${money(lo)} – ${money(hi)}`),
+        h('span', { class: 'price' }, lo === hi ? moneyShort(lo) : `${moneyShort(lo)} – ${moneyShort(hi)}`),
         list.length > 1 && h('span', { class: 'stock' }, `${list.length} opciones ›`));
     })));
   }
@@ -81,20 +83,20 @@ export async function renderVenta(main) {
     notifyCart();
     clear(cartEl);
     const lines = [...cart].filter(([id]) => byId.has(id));
-    cartEl.append(h('h3', {}, 'Venta actual'));
+    cartEl.append(h('h2', { class: 'sec' }, 'Venta actual'));
     if (!lines.length) cartEl.append(h('p', { class: 'empty' }, 'Toca un producto para agregarlo'));
     for (const [id, q] of lines) {
       const p = byId.get(id);
       cartEl.append(h('div', { class: 'cart-line' },
         h('div', {}, h('b', {}, p.name), h('div', { class: 'muted' }, `${money(p.price)} c/u`)),
         h('div', { class: 'qty' },
-          h('button', { 'aria-label': 'Quitar uno', onClick: () => { q > 1 ? cart.set(id, q - 1) : cart.delete(id); drawCart(); drawProducts(); } }, '−'),
-          h('b', {}, q),
-          h('button', { 'aria-label': 'Agregar uno', onClick: () => { cart.set(id, q + 1); drawCart(); drawProducts(); } }, '+')),
+          h('button', { 'aria-label': `Quitar una pieza de ${p.name}`, onClick: () => { q > 1 ? cart.set(id, q - 1) : cart.delete(id); drawCart(); drawProducts(); } }, '−'),
+          h('b', { 'aria-label': `${q} piezas` }, q),
+          h('button', { 'aria-label': `Agregar una pieza de ${p.name}`, onClick: () => { cart.set(id, q + 1); drawCart(); drawProducts(); } }, '+')),
         h('b', { class: 'right' }, money(p.price * q))));
     }
     cartEl.append(
-      h('div', { class: 'row between', style: { marginTop: '.8rem' } }, h('span', {}, 'Total'), h('span', { class: 'total' }, money(totalOf()))),
+      h('div', { class: 'row between', style: { marginTop: '.8rem' } }, h('span', {}, 'Total'), h('span', { class: 'total', role: 'status', 'aria-live': 'polite', 'aria-label': `Total ${money(totalOf())}` }, money(totalOf()))),
       h('div', { class: 'row', style: { marginTop: '.6rem' } },
         h('button', { class: 'btn primary', style: { flex: 1 }, disabled: !lines.length, onClick: () => charge(lines) }, 'Cobrar'),
         h('button', { class: 'btn', disabled: !lines.length, onClick: () => { cart.clear(); drawCart(); drawProducts(); } }, 'Vaciar')),
@@ -106,8 +108,8 @@ export async function renderVenta(main) {
     const total = totalOf();
     const m = modal({ title: 'Cobrar' });
     const recv = h('input', { type: 'number', inputmode: 'decimal', min: 0, step: '0.5', placeholder: 'Con cuánto paga' });
-    const change = h('div', { class: 'change' }, money(0));
-    const err = h('p', { class: 'form-error' });
+    const change = h('div', { class: 'change', role: 'status', 'aria-live': 'polite' }, money(0));
+    const err = h('p', { class: 'form-error', role: 'alert' });
     const ok = h('button', { class: 'btn primary', onClick: confirm }, 'Confirmar venta');
     const update = () => {
       const v = recv.value === '' ? total : Number(recv.value);
@@ -115,7 +117,9 @@ export async function renderVenta(main) {
       change.style.color = v >= total ? '' : 'var(--red)';
     };
     recv.addEventListener('input', update);
+    recv.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirm(); } });
     async function confirm() {
+      if (ok.disabled) return;
       ok.disabled = true;
       try {
         const received = recv.value === '' ? total : Number(recv.value);
@@ -146,7 +150,7 @@ export async function renderVenta(main) {
       const valid = sales.filter((s) => !s.voided);
       m.body.append(
         h('p', {}, `${valid.length} ventas · `, h('b', {}, money(round2(valid.reduce((s, x) => s + x.total, 0))))),
-        sales.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Hora'), h('th', {}, 'Detalle'), h('th', { class: 'num' }, 'Total'), h('th', {}))),
+        sales.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Hora'), h('th', {}, 'Detalle'), h('th', { class: 'num' }, 'Total'), h('th', {}, h('span', { class: 'sr-only' }, 'Acciones')))),
           h('tbody', {}, sales.map((s) => h('tr', {},
             h('td', {}, fmtTime(s.created_at)),
             h('td', {}, s.items.map((i) => `${i.qty}× ${i.name}`).join(', '), s.voided && h('span', { class: 'tag red' }, 'cancelada')),
