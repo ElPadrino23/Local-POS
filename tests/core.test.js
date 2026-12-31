@@ -203,3 +203,28 @@ describe('migración de colores de perfil', () => {
     expect(await outboxCount()).toBe(before);
   });
 });
+
+describe('precios por categoría', () => {
+  it('parsePrices acepta comas, espacios y $', async () => {
+    const { parsePrices } = await import('../src/services/catalog.js');
+    expect(parsePrices('10, 20 25; $30, 20, abc, 0')).toEqual([10, 20, 25, 30]);
+  });
+
+  it('agrega solo los precios que faltan y no duplica', async () => {
+    const { loadStarterCatalog, addPriceTiers, missingSuggested, listProducts } = await import('../src/services/catalog.js');
+    await resetDB();
+    await loadStarterCatalog(); // leche: 10/25/40 · agua: 20/30
+    const falta = await missingSuggested();
+    expect(falta.find((t) => t.category === 'Paletas de leche').missing).toEqual([20, 30, 35]);
+    expect(falta.find((t) => t.category === 'Paletas de agua').missing).toEqual([10, 25]);
+    expect(falta.find((t) => t.category === 'Paletas de crema').missing).toEqual([10, 20, 25, 30, 35, 40]);
+    for (const t of falta) await addPriceTiers(t);
+    expect(await missingSuggested()).toEqual([]);
+    const r = await addPriceTiers({ category: 'Paletas de leche', prices: '10, 20, 45', baseName: 'Paleta de leche' });
+    expect(r).toEqual({ added: 1, skipped: 2 }); // solo el 45 es nuevo
+    const leche = (await listProducts()).filter((p) => p.category === 'Paletas de leche').map((p) => p.price).sort((a, b) => a - b);
+    expect(leche).toEqual([10, 20, 25, 30, 35, 40, 45]);
+    await expect(addPriceTiers({ category: '', prices: '10' })).rejects.toThrow();
+    await expect(addPriceTiers({ category: 'X', prices: 'nada' })).rejects.toThrow();
+  });
+});

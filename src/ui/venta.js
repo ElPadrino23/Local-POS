@@ -57,8 +57,9 @@ export async function renderVenta(main) {
           const left = stock[p.id] ?? 0;
           return h('button', { class: 'product', style: { background: colorOf(openCat) }, 'aria-label': `${p.variant || p.name}, ${money(p.price)}. Agregar a la venta`, onClick: () => add(p) },
             cart.get(p.id) && h('span', { class: 'badge' }, cart.get(p.id)),
-            h('span', { class: 'variant' }, p.variant || p.name),
-            h('span', { class: 'price' }, money(p.price)),
+            // Nombre de la variante (si tiene) pequeño arriba y el precio siempre grande: todos los botones se leen igual.
+            p.variant ? h('span', { class: 'vname' }, p.variant) : null,
+            h('span', { class: 'vprice' }, moneyShort(p.price)),
             p.track_stock && h('span', { class: 'stock' }, left > 0 ? `${left} disp.` : 'sin existencia'));
         })));
       return;

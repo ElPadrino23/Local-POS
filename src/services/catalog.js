@@ -91,6 +91,52 @@ export async function loadStarterCatalog() {
   return n;
 }
 
+/** "10, 20 25; $30" -> [10, 20, 25, 30] (sin repetidos, de menor a mayor). */
+export function parsePrices(input) {
+  const parts = Array.isArray(input) ? input : String(input ?? '').split(/[,;\s]+/);
+  const nums = parts.map((x) => round2(String(x).replace('$', ''))).filter((n) => Number.isFinite(n) && n > 0);
+  return [...new Set(nums)].sort((a, b) => a - b);
+}
+
+const sameCat = (p, category) => String(p.category ?? '').trim().toLowerCase() === String(category).trim().toLowerCase();
+
+/** De `prices`, los que todavía no existen (como producto activo o no) dentro de la categoría. */
+export async function missingPrices(category, prices) {
+  const have = new Set((await all('products')).filter((p) => sameCat(p, category)).map((p) => round2(p.price)));
+  return parsePrices(prices).filter((n) => !have.has(n));
+}
+
+/**
+ * Agrega un producto por cada precio nuevo en una categoría (ej. "Paletas de leche": 10, 20, 25...).
+ * Los precios que ya existen en esa categoría se omiten, así que se puede repetir sin duplicar.
+ * Devuelve { added, skipped }.
+ */
+export async function addPriceTiers({ category, prices, baseName }) {
+  category = String(category ?? '').trim();
+  if (!category) throw new Error('Escribe la categoría');
+  const wanted = parsePrices(prices);
+  if (!wanted.length) throw new Error('Escribe al menos un precio, separados por coma. Ej: 10, 20, 25');
+  const todo = await missingPrices(category, wanted);
+  const base = String(baseName ?? '').trim() || category;
+  for (const price of todo) await saveProduct({ name: `${base} $${price}`, price, category, variant: '', track_stock: false });
+  return { added: todo.length, skipped: wanted.length - todo.length };
+}
+
+/** Precios que pidió la dueña (diciembre 2026) para completar el catálogo. */
+export const SUGGESTED_TIERS = [
+  { category: 'Paletas de leche', baseName: 'Paleta de leche', prices: [10, 20, 25, 30, 35, 40] },
+  { category: 'Paletas de crema', baseName: 'Paleta de crema', prices: [10, 20, 25, 30, 35, 40] },
+  { category: 'Paletas de agua', baseName: 'Paleta de agua', prices: [10, 20, 25, 30] },
+];
+export async function missingSuggested() {
+  const out = [];
+  for (const t of SUGGESTED_TIERS) {
+    const missing = await missingPrices(t.category, t.prices);
+    if (missing.length) out.push({ ...t, missing });
+  }
+  return out;
+}
+
 /** Productos cargados antes de existir las categorías: se les asigna la que les toca (una sola vez). */
 export async function migrateStarterCategories() {
   const byName = new Map(STARTER_PRODUCTS.map(([name, , category, variant]) => [name.toLowerCase(), { category, variant }]));
