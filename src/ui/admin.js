@@ -1,6 +1,6 @@
 import { h, clear, modal, formModal, toast } from './dom.js';
 import { session, askOwnerPassword } from './session.js';
-import { KIND, STARTER_PRODUCTS, loadStarterCatalog, listIngredients, listProducts, listProfiles, profileColor, saveIngredient, saveProduct, saveProfile } from '../services/catalog.js';
+import { KIND, STARTER_PRODUCTS, addPriceTiers, loadStarterCatalog, missingSuggested, listIngredients, listProducts, listProfiles, profileColor, saveIngredient, saveProduct, saveProfile } from '../services/catalog.js';
 import { adjustStock, buyIngredient, stockMap } from '../services/inventory.js';
 import { CATEGORIES_IN, CATEGORIES_OUT, addMovement, categoryLabel, closeCut, currentPeriod, getInitialFund, listCuts, setInitialFund } from '../services/cash.js';
 import { rangeFor, rangeLabel, shiftRange, summarize } from '../services/reports.js';
@@ -238,6 +238,26 @@ async function inventario(main, rerender) {
 async function productos(main, rerender) {
   const [products, ings] = await Promise.all([listProducts({ includeInactive: true }), listIngredients()]);
   const ingMap = new Map(ings.map((i) => [i.id, i]));
+  const suggested = products.length ? await missingSuggested() : [];
+  const catNames = [...new Set(products.map((x) => x.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  function addTiers() {
+    const m = formModal({
+      title: 'Agregar varios precios a una categoría',
+      submit: 'Agregar',
+      fields: [
+        { name: 'category', label: 'Categoría', required: true, hint: 'Elige una existente o escribe una nueva. Ej. Paletas de leche' },
+        { name: 'prices', label: 'Precios (separados por coma)', required: true, placeholder: '10, 20, 25, 30, 35, 40', hint: 'Los precios que ya existan en esa categoría se omiten.' },
+        { name: 'baseName', label: 'Nombre base (opcional)', placeholder: 'Ej. Paleta de leche', hint: 'Quedará como "Paleta de leche $20". Si lo dejas vacío usa el nombre de la categoría.' },
+      ],
+      onSubmit: async (v) => {
+        const r = await addPriceTiers(v);
+        toast(r.added ? `${r.added} producto${r.added === 1 ? '' : 's'} agregado${r.added === 1 ? '' : 's'} ✓${r.skipped ? ` (${r.skipped} ya existían)` : ''}` : 'Esos precios ya existen en la categoría');
+        rerender();
+      },
+    });
+    m.body.append(h('datalist', { id: 'cats-list' }, catNames.map((c) => h('option', { value: c }))));
+    m.body.querySelector('input')?.setAttribute('list', 'cats-list');
+  }
   function edit(p) {
     const m = modal({ title: p ? 'Editar producto' : 'Nuevo producto', wide: true });
     const name = h('input', { value: p?.name ?? '', placeholder: 'Ej. Paleta de fresa con crema' });
@@ -284,8 +304,19 @@ async function productos(main, rerender) {
       `¿Quieres arrancar con los productos de La Pale (${STARTER_PRODUCTS.length} productos con sus precios)? Después puedes editarlos. `,
       h('button', { class: 'btn primary small', onClick: async () => { toast(`${await loadStarterCatalog()} productos cargados ✓`); rerender(); } }, 'Cargar catálogo')));
   }
+  if (suggested.length) {
+    main.append(h('div', { class: 'banner', role: 'note' },
+      h('b', {}, 'Precios que pidió la dueña y aún no están: '),
+      suggested.map((t) => `${t.category}: ${t.missing.map((n) => `$${n}`).join(', ')}`).join(' · '), '. ',
+      h('button', { class: 'btn primary small', onClick: async () => {
+        let n = 0;
+        for (const t of suggested) n += (await addPriceTiers(t)).added;
+        toast(`${n} productos agregados ✓`);
+        rerender();
+      } }, `Agregar ${suggested.reduce((a, t) => a + t.missing.length, 0)} productos`)));
+  }
   main.append(h('div', { class: 'card' },
-    h('div', { class: 'row between' }, h('h2', { class: 'sec' }, 'Productos'), h('button', { class: 'btn primary small', onClick: () => edit() }, '+ Nuevo producto')),
+    h('div', { class: 'row between' }, h('h2', { class: 'sec' }, 'Productos'), h('div', { class: 'row' }, h('button', { class: 'btn small', onClick: addTiers }, 'Agregar varios precios'), h('button', { class: 'btn primary small', onClick: () => edit() }, '+ Nuevo producto'))),
     products.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Producto'), h('th', {}, 'Categoría'), h('th', { class: 'num' }, 'Precio'), h('th', {}, 'Receta'), h('th', {}, h('span', { class: 'sr-only' }, 'Acciones')))),
       h('tbody', {}, products.map((p) => h('tr', {}, h('td', {}, p.name, !p.active && h('span', { class: 'tag' }, 'inactivo')), h('td', { class: 'muted' }, [p.category, p.variant].filter(Boolean).join(' · ')), h('td', { class: 'num' }, money(p.price)),
         h('td', { class: 'muted' }, p.recipe?.length ? p.recipe.map((r) => `${qtyFmt(r.qty)} ${ingMap.get(r.ingredient_id)?.unit ?? ''} ${ingMap.get(r.ingredient_id)?.name ?? '?'}`).join(', ') : 'sin receta'),

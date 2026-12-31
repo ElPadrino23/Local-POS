@@ -95,7 +95,8 @@ button.icon { border: 0; background: transparent; font-size: 1.15rem; padding: .
 .product .badge { position: absolute; top: 8px; right: 8px; background: #fff; color: var(--ink); border-radius: 99px; min-width: 1.7rem; height: 1.7rem; display: grid; place-items: center; padding: 0 .45rem; font-size: .9rem; z-index: 1; }
 .product.cat { min-height: 128px; }
 .product .emoji { font-size: 2.1rem; line-height: 1; }
-.product .variant { font-size: 1.35rem; }
+.product .vname { font-size: 1.05rem; font-weight: 700; }
+.product .vprice { font-size: 1.7rem; white-space: nowrap; }
 .cat-head { display: flex; align-items: center; gap: .8rem; margin-bottom: .8rem; flex-wrap: wrap; }
 .cart { position: sticky; top: 4.8rem; }
 .cart-line { display: grid; grid-template-columns: 1fr auto auto; gap: .6rem; align-items: center; padding: .55rem 0; border-bottom: 1px solid var(--line); }
